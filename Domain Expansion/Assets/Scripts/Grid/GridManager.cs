@@ -87,6 +87,12 @@ public class GridManager : MonoBehaviour
             Tile tile = hit.collider.GetComponent<Tile>();
             if (tile != null)
                 PlayerToken.HandleTileClick(tile);
+            else
+                Debug.Log("[Click] No era un Tile");
+        }
+        else {
+            Debug.Log("[Click] No golpeó nada");
+
         }
     }
 

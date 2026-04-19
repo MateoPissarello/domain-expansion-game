@@ -138,11 +138,12 @@ public class TurnManager : MonoBehaviour
     // ─────────────────────────────────────────────
     bool CheckVictory()
     {
-        if (currentPlayer.currentDE >= 1000)
-        {
-            Debug.Log($"[TurnManager] ¡{currentPlayer.playerName} ganó con 1000 DEs!");
-            return true;
-        }
+        // TODO: activar cuando esté balanceado el sistema de DEs
+        // if (currentPlayer.currentDE >= 1000)
+        // {
+        //     Debug.Log($"[TurnManager] ¡{currentPlayer.playerName} ganó con 1000 DEs!");
+        //     return true;
+        // }
 
         int totalTiles = GridManager.Instance.columns * GridManager.Instance.rows;
         int owned = GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner);

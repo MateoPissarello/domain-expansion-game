@@ -23,22 +23,28 @@ public class IsometricCamera : MonoBehaviour
     public float maxPitch = 80f;
 
     [Header("Reset")]
-    public float resetPitch = 45f;   // posición inicial que quieres recuperar
+    public float resetPitch = 45f;
     public float resetYaw = 45f;
     public float resetDistance = 15f;
-    public float resetSpeed = 8f;    // qué tan rápido vuelve (lerp)
+    public float resetSpeed = 8f;
+
+    [Header("Seguimiento de Token")]
+    public float focusSpeed = 3f;
 
     // ── Privadas ──────────────────────────────────
     private Vector2 lastMousePos;
     private bool isDragging = false;
-    private bool isResetting = false;   // ← activa la animación de vuelta
+    private bool isResetting = false;
+    private Transform focusTarget;
+    private bool isFocusing = false;
 
     void LateUpdate()
     {
         HandleZoom();
         HandleRotation();
-        HandleResetInput();     // ← nuevo
-        HandleResetAnimation(); // ← nuevo
+        HandleResetInput();
+        HandleResetAnimation();
+        HandleFocus();
         ApplyPosition();
     }
 
@@ -61,6 +67,7 @@ public class IsometricCamera : MonoBehaviour
         if (Mouse.current.rightButton.wasPressedThisFrame)
         {
             isDragging = true;
+            isFocusing = false; // interrumpir foco si el jugador mueve la cámara
             lastMousePos = Mouse.current.position.ReadValue();
         }
 
@@ -80,8 +87,6 @@ public class IsometricCamera : MonoBehaviour
     }
 
     // ── RESET ─────────────────────────────────────
-
-    // Tecla F o R para resetear desde el teclado (opcional)
     void HandleResetInput()
     {
         if (Keyboard.current == null) return;
@@ -93,10 +98,10 @@ public class IsometricCamera : MonoBehaviour
         }
     }
 
-    // Llamado por el botón de UI también
     public void ResetCamera()
     {
         isResetting = true;
+        isFocusing = false;
         isDragging = false;
     }
 
@@ -104,12 +109,10 @@ public class IsometricCamera : MonoBehaviour
     {
         if (!isResetting) return;
 
-        // Interpolar suavemente hacia los valores iniciales
         pitch = Mathf.Lerp(pitch, resetPitch, Time.deltaTime * resetSpeed);
         yaw = Mathf.Lerp(yaw, resetYaw, Time.deltaTime * resetSpeed);
         distance = Mathf.Lerp(distance, resetDistance, Time.deltaTime * resetSpeed);
 
-        // Cuando está suficientemente cerca, parar
         bool pitchOk = Mathf.Abs(pitch - resetPitch) < 0.05f;
         bool yawOk = Mathf.Abs(yaw - resetYaw) < 0.05f;
         bool distanceOk = Mathf.Abs(distance - resetDistance) < 0.05f;
@@ -120,6 +123,31 @@ public class IsometricCamera : MonoBehaviour
             yaw = resetYaw;
             distance = resetDistance;
             isResetting = false;
+        }
+    }
+
+    // ── FOCO EN TOKEN ─────────────────────────────
+    public void FocusOnTarget(Transform newTarget)
+    {
+        focusTarget = newTarget;
+        isFocusing = true;
+    }
+
+    public void StopFocus()
+    {
+        isFocusing = false;
+    }
+
+    void HandleFocus()
+    {
+        if (!isFocusing || focusTarget == null) return;
+
+        targetOffset = Vector3.Lerp(targetOffset, focusTarget.position, Time.deltaTime * focusSpeed);
+
+        if (Vector3.Distance(targetOffset, focusTarget.position) < 0.1f)
+        {
+            targetOffset = focusTarget.position;
+            isFocusing = false;
         }
     }
 

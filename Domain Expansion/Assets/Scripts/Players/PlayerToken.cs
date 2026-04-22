@@ -18,8 +18,13 @@ public class PlayerToken : MonoBehaviour
     // Estado de selección (estático: solo un token activo a la vez)
     private static PlayerToken selectedToken;
     private static List<Tile> highlightedTiles = new List<Tile>();
-
+    
     private bool isMoving = false;
+
+    // ── Variables de pathfinding ──────────────────
+    private static int remainingSteps = 0;
+    private static List<Tile> currentPath = new List<Tile>();
+
 
     // ─────────────────────────────────────────────
     // INICIALIZACIÓN
@@ -49,16 +54,102 @@ public class PlayerToken : MonoBehaviour
     {
         if (selectedToken == null) return;
 
-        // Click en casilla resaltada → mover
-        if (highlightedTiles.Contains(clickedTile) && !clickedTile.IsOccupied())
+        // Click en casilla adyacente resaltada → dar un paso
+        if (highlightedTiles.Contains(clickedTile))
         {
-            selectedToken.MoveTo(clickedTile);
-            ClearSelection();
+            selectedToken.TakeStep(clickedTile);
             return;
         }
 
-        // Click fuera → cancelar selección
-        ClearSelection();
+        // Click fuera → cancelar
+    }
+
+    void TakeStep(Tile targetTile)
+    {
+        if (isMoving) return;
+
+        currentPath.Add(currentTile);
+
+        currentTile.ClearOccupant();
+        targetTile.SetOccupant(this);
+        // No reclamamos ownership aquí — solo la casilla final se resuelve
+
+        Tile previous = currentTile;
+        currentTile = targetTile;
+
+        remainingSteps--;
+
+        StartCoroutine(StepAnimation(targetTile, previous));
+
+        Debug.Log($"[PlayerToken] Paso a ({targetTile.gridX},{targetTile.gridZ}). " +
+                  $"Pasos restantes: {remainingSteps}");
+    }
+
+    IEnumerator StepAnimation(Tile targetTile, Tile previous)
+    {
+        isMoving = true;
+
+        Vector3 start = transform.position;
+        Vector3 end = new Vector3(
+            targetTile.transform.position.x,
+            targetTile.transform.position.y + targetTile.transform.localScale.y / 2f + tokenHeight,
+            targetTile.transform.position.z
+        );
+
+        float duration = 0.2f; // más rápido por ser un solo paso
+        float elapsed = 0f;
+        float arcHeight = 0.3f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+
+            Vector3 pos = Vector3.Lerp(start, end, t);
+            pos.y += arcHeight * Mathf.Sin(t * Mathf.PI);
+
+            transform.position = pos;
+            yield return null;
+        }
+
+        transform.position = end;
+        isMoving = false;
+
+        // Si quedan pasos → resaltar siguientes opciones
+        if (remainingSteps > 0)
+        {
+            currentTile.SetHighlight(false); // amarillo = posición actual
+            HighlightAdjacentTiles(currentTile);
+        }
+        else
+        {
+            Debug.Log("[PlayerToken] Pasos agotados.");
+            TileResolver.Instance?.Resolve(currentTile, playerData);
+            ClearSelection();
+            TurnManager.Instance.ConfirmActionUsed();
+        }
+    }
+
+    void HighlightAdjacentTiles(Tile from)
+    {
+        // Limpiar highlights anteriores sin tocar la ruta
+        foreach (Tile t in highlightedTiles)
+            t.ClearHighlight();
+        highlightedTiles.Clear();
+
+        if (remainingSteps <= 0) return;
+
+        // Solo las 4 casillas adyacentes
+        List<Tile> neighbors = GridManager.Instance.GetNeighbors(from);
+        foreach (Tile neighbor in neighbors)
+        {
+            // No puede volver a una casilla ya visitada en esta ruta
+            if (!currentPath.Contains(neighbor))
+            {
+                neighbor.SetHighlight(true);
+                highlightedTiles.Add(neighbor);
+            }
+        }
     }
 
     // ─────────────────────────────────────────────
@@ -69,35 +160,22 @@ public class PlayerToken : MonoBehaviour
     {
         ClearSelection();
         selectedToken = this;
+        remainingSteps = diceRoll;
+        currentPath.Clear();
 
-        GridManager gm = GridManager.Instance;
-        for (int x = 0; x < gm.columns; x++)
-        {
-            for (int z = 0; z < gm.rows; z++)
-            {
-                Tile t = gm.GetTile(x, z);
-                int dist = currentTile.ManhattanDistance(t);
-
-                // Exactamente el número del dado, no ocupada por rival
-                if (dist == diceRoll && t.occupant != this)
-                {
-                    t.SetHighlight(true);
-                    highlightedTiles.Add(t);
-                }
-            }
-        }
+        // Resaltar solo casillas adyacentes al token
+        HighlightAdjacentTiles(currentTile);
 
         currentTile.SetHighlight(false); // amarillo = posición actual
 
-        Debug.Log($"[PlayerToken] Dado={diceRoll}. " +
-                  $"Casillas destino posibles: {highlightedTiles.Count}");
+        Debug.Log($"[PlayerToken] Dado={diceRoll}. Pasos restantes: {remainingSteps}");
     }
+
 
     public static void ClearSelection()
     {
         foreach (Tile t in highlightedTiles)
             t.ClearHighlight();
-
         highlightedTiles.Clear();
 
         if (selectedToken != null)
@@ -105,6 +183,9 @@ public class PlayerToken : MonoBehaviour
             selectedToken.currentTile.ClearHighlight();
             selectedToken = null;
         }
+
+        remainingSteps = 0;
+        currentPath.Clear();
     }
 
     // ─────────────────────────────────────────────

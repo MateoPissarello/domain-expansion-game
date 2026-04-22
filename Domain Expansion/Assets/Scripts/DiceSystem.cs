@@ -5,10 +5,10 @@ public class DiceSystem : MonoBehaviour
 {
     public static DiceSystem Instance { get; private set; }
 
-    [Header("Configuración")]
+    [Header("Configuraciï¿½n")]
     public int diceFaces = 6;
 
-    // Resultado del último lanzamiento
+    // Resultado del ï¿½ltimo lanzamiento
     public int lastRoll { get; private set; }
     public bool hasRolled { get; private set; } = false;
 
@@ -35,4 +35,7 @@ public class DiceSystem : MonoBehaviour
         hasRolled = false;
         lastRoll = 0;
     }
+
+    // Roll sin efectos de estado â€” usado por CombatSystem
+    public int RollForCombat() => Random.Range(1, diceFaces + 1);
 }

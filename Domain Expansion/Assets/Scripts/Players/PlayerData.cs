@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.Events;
 
 public class PlayerData : MonoBehaviour
@@ -10,22 +10,12 @@ public class PlayerData : MonoBehaviour
     public enum Role { Hero, Villain }
     public Role role = Role.Hero;
 
-    [Header("Stats")]
-    public int maxHP = 10;
-    public int currentHP;
+    [Header("Recursos")]
     public int currentDE = 0;
+    public int currentPower = 0;
 
-    public int attackPower = 3;
-    public int defensePower = 2;
-
-    // Eventos
     public UnityEvent<int> onDEChanged;
-    public UnityEvent<int> onHPChanged;
-
-    void Awake()
-    {
-        currentHP = maxHP;
-    }
+    public UnityEvent<int> onPowerChanged;
 
     // ── DEs ───────────────────────────────────────
     public void AddDE(int amount)
@@ -47,22 +37,23 @@ public class PlayerData : MonoBehaviour
         return true;
     }
 
-    // ── Vida ──────────────────────────────────────
-    public void TakeDamage(int amount)
+    // ── Poder ─────────────────────────────────────
+    public void AddPower(int amount)
     {
-        currentHP = Mathf.Max(0, currentHP - amount);
-        onHPChanged?.Invoke(currentHP);
-        Debug.Log($"[{playerName}] -{amount} HP → HP restante: {currentHP}");
+        currentPower += amount;
+        onPowerChanged?.Invoke(currentPower);
+        Debug.Log($"[{playerName}] +{amount} Poder → Total: {currentPower}");
     }
 
-    public void Heal(int amount)
+    // Excepción al "Poder solo sube": Fortaleza Mayor mejorada y ciertas cartas
+    public void RemovePower(int amount)
     {
-        currentHP = Mathf.Min(maxHP, currentHP + amount);
-        onHPChanged?.Invoke(currentHP);
+        currentPower = Mathf.Max(0, currentPower - amount);
+        onPowerChanged?.Invoke(currentPower);
+        Debug.Log($"[{playerName}] -{amount} Poder → Total: {currentPower}");
     }
 
     // ── Sistema Moral ─────────────────────────────
-    // Penalización si actúa diferente a su rol
     public void ApplyMoralPenalty()
     {
         int penalty = 2;
@@ -70,6 +61,4 @@ public class PlayerData : MonoBehaviour
         onDEChanged?.Invoke(currentDE);
         Debug.Log($"[{playerName}] Penalización moral: -{penalty} DEs");
     }
-
-    public bool IsAlive() => currentHP > 0;
 }

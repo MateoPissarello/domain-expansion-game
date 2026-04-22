@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using TMPro;
 
 public class GameUI : MonoBehaviour
@@ -6,17 +6,17 @@ public class GameUI : MonoBehaviour
     [Header("Panel Héroe")]
     public TextMeshProUGUI heroName;
     public TextMeshProUGUI heroDE;
-    public TextMeshProUGUI heroHP;
+    public TextMeshProUGUI heroPower;
 
     [Header("Panel Villano")]
     public TextMeshProUGUI villainName;
     public TextMeshProUGUI villainDE;
-    public TextMeshProUGUI villainHP;
+    public TextMeshProUGUI villainPower;
 
     [Header("Banner de Turno")]
     public TextMeshProUGUI turnText;
+    public TextMeshProUGUI powerGoalText;
 
-    // Colores
     private static readonly Color colorHero = new Color(1f, 0.85f, 0.2f);
     private static readonly Color colorVillain = new Color(0.5f, 0.5f, 1f);
     private static readonly Color colorActive = new Color(1f, 1f, 1f);
@@ -24,41 +24,57 @@ public class GameUI : MonoBehaviour
 
     private PlayerData hero;
     private PlayerData villain;
+    private bool initialized = false;
 
     void Start()
     {
         hero = TurnManager.Instance.hero;
         villain = TurnManager.Instance.villain;
 
-        // Suscribirse a eventos
         hero.onDEChanged.AddListener(_ => RefreshHero());
-        hero.onHPChanged.AddListener(_ => RefreshHero());
+        hero.onPowerChanged.AddListener(_ => RefreshHero());
         villain.onDEChanged.AddListener(_ => RefreshVillain());
-        villain.onHPChanged.AddListener(_ => RefreshVillain());
+        villain.onPowerChanged.AddListener(_ => RefreshVillain());
         TurnManager.Instance.onTurnChanged.AddListener(OnTurnChanged);
 
-        // Estado inicial
         RefreshHero();
         RefreshVillain();
         RefreshTurnBanner(TurnManager.Instance.currentPlayer);
+        RefreshActivePanel(TurnManager.Instance.currentPlayer);
+        RefreshPowerGoal();
+        initialized = true;
     }
 
-    // ── Refresh panels ────────────────────────────
+    void Update()
+    {
+        if (!initialized && TurnManager.Instance?.currentPlayer != null)
+        {
+            RefreshTurnBanner(TurnManager.Instance.currentPlayer);
+            RefreshActivePanel(TurnManager.Instance.currentPlayer);
+            initialized = true;
+        }
+    }
+
     void RefreshHero()
     {
         if (heroName != null) heroName.text = hero.playerName;
         if (heroDE != null) heroDE.text = $"DEs: {hero.currentDE}";
-        if (heroHP != null) heroHP.text = $"HP: {hero.currentHP} / {hero.maxHP}";
+        if (heroPower != null) heroPower.text = $"Poder: {hero.currentPower}";
     }
 
     void RefreshVillain()
     {
         if (villainName != null) villainName.text = villain.playerName;
         if (villainDE != null) villainDE.text = $"DEs: {villain.currentDE}";
-        if (villainHP != null) villainHP.text = $"HP: {villain.currentHP} / {villain.maxHP}";
+        if (villainPower != null) villainPower.text = $"Poder: {villain.currentPower}";
     }
 
-    // ── Turn banner ───────────────────────────────
+    void RefreshPowerGoal()
+    {
+        if (powerGoalText != null)
+            powerGoalText.text = $"Meta: {TurnManager.Instance.powerGoal} Poder";
+    }
+
     void OnTurnChanged(PlayerData current)
     {
         RefreshTurnBanner(current);
@@ -67,9 +83,7 @@ public class GameUI : MonoBehaviour
 
     void RefreshTurnBanner(PlayerData current)
     {
-        if (current == null) return;  // ← agregar esta línea
-        if (turnText == null) return;
-
+        if (current == null || turnText == null) return;
         bool isHero = current.role == PlayerData.Role.Hero;
         turnText.text = $"Turno de: {current.playerName}";
         turnText.color = isHero ? colorHero : colorVillain;
@@ -80,17 +94,16 @@ public class GameUI : MonoBehaviour
         if (current == null) return;
         bool heroActive = current.role == PlayerData.Role.Hero;
 
-        // Panel activo → blanco, inactivo → gris
-        SetPanelColor(heroName, heroActive ? colorActive : colorInactive);
-        SetPanelColor(heroDE, heroActive ? colorActive : colorInactive);
-        SetPanelColor(heroHP, heroActive ? colorActive : colorInactive);
+        SetColor(heroName, heroActive ? colorActive : colorInactive);
+        SetColor(heroDE, heroActive ? colorActive : colorInactive);
+        SetColor(heroPower, heroActive ? colorActive : colorInactive);
 
-        SetPanelColor(villainName, !heroActive ? colorActive : colorInactive);
-        SetPanelColor(villainDE, !heroActive ? colorActive : colorInactive);
-        SetPanelColor(villainHP, !heroActive ? colorActive : colorInactive);
+        SetColor(villainName, !heroActive ? colorActive : colorInactive);
+        SetColor(villainDE, !heroActive ? colorActive : colorInactive);
+        SetColor(villainPower, !heroActive ? colorActive : colorInactive);
     }
 
-    void SetPanelColor(TextMeshProUGUI text, Color color)
+    void SetColor(TextMeshProUGUI text, Color color)
     {
         if (text != null) text.color = color;
     }

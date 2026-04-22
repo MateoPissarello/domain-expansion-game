@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.Events;
 
 public class TurnManager : MonoBehaviour
@@ -13,8 +13,14 @@ public class TurnManager : MonoBehaviour
     public PlayerToken heroToken;
     public PlayerToken villainToken;
 
+    [Header("Setup")]
+    public bool waitForSetup = false;
+
     public PlayerData currentPlayer { get; private set; }
     public int turnNumber { get; private set; } = 1;
+    public int powerGoal { get; private set; }
+
+    private float goalFactor = 0.35f;
 
     public enum TurnPhase { StartOfTurn, RollDice, Action, EndOfTurn }
     public TurnPhase currentPhase { get; private set; }
@@ -40,25 +46,51 @@ public class TurnManager : MonoBehaviour
             Debug.LogError("[TurnManager] Asigna Hero y Villain en el Inspector.");
             return;
         }
-        StartGame();
+        if (!waitForSetup) StartGame();
     }
 
-    void StartGame()
+    // Called by GameSetup before StartGame
+    public void Configure(string heroName, string villainName, float factor)
+    {
+        if (hero != null) hero.playerName = heroName;
+        if (villain != null) villain.playerName = villainName;
+        goalFactor = Mathf.Clamp(factor, 0.1f, 1f);
+    }
+
+    public void StartGame(bool heroAtCorner00 = true)
     {
         turnNumber = 1;
         currentPlayer = hero;
 
-        Tile heroStart = GridManager.Instance.GetTile(0, 0);
-        Tile villainStart = GridManager.Instance.GetTile(
-            GridManager.Instance.columns - 1,
-            GridManager.Instance.rows - 1
-        );
+        CalculatePowerGoal();
+
+        Tile heroStart = heroAtCorner00
+            ? GridManager.Instance.GetTile(0, 0)
+            : GridManager.Instance.GetTile(GridManager.Instance.columns - 1, GridManager.Instance.rows - 1);
+        Tile villainStart = heroAtCorner00
+            ? GridManager.Instance.GetTile(GridManager.Instance.columns - 1, GridManager.Instance.rows - 1)
+            : GridManager.Instance.GetTile(0, 0);
 
         heroToken.PlaceOnTile(heroStart);
         villainToken.PlaceOnTile(villainStart);
 
-        Debug.Log("[TurnManager] ¡Partida iniciada! Turno del Héroe.");
+        BuildingSystem.Instance.PlaceStartingBuildings(heroStart, villainStart);
+
+        Camera.main.GetComponent<IsometricCamera>()?.FocusOnTarget(heroToken.transform);
+        Debug.Log($"[TurnManager] ¡Partida iniciada! Meta de Poder: {powerGoal}");
         EnterPhase(TurnPhase.StartOfTurn);
+    }
+
+    void CalculatePowerGoal()
+    {
+        int normal = GridManager.Instance.CountTilesByType(Tile.TileType.Normal);
+        int special = GridManager.Instance.CountTilesByType(Tile.TileType.DilemaMoral)
+                    + GridManager.Instance.CountTilesByType(Tile.TileType.EventoMundo);
+        int strategic = GridManager.Instance.CountTilesByType(Tile.TileType.Estrategica);
+
+        int maxPower = (normal * 1) + (special * 2) + (strategic * 2);
+        powerGoal = Mathf.Max(1, Mathf.RoundToInt(maxPower * goalFactor));
+        Debug.Log($"[TurnManager] Poder máximo teórico: {maxPower} → Meta ({goalFactor:P0}): {powerGoal}");
     }
 
     void EnterPhase(TurnPhase phase)
@@ -90,11 +122,13 @@ public class TurnManager : MonoBehaviour
             return;
         }
 
-        int tilesOwned = GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner);
-        int deGenerated = tilesOwned;
-        currentPlayer.AddDE(deGenerated);
+        int buildingDEs   = BuildingSystem.Instance.ProduceDEs(currentPlayer);
+        int strategicDEs  = StrategicLocationManager.Instance?.ProduceDEs(currentPlayer) ?? 0;
+        int strategicPow  = StrategicLocationManager.Instance?.ProducePower(currentPlayer) ?? 0;
 
-        Debug.Log($"[TurnManager] {currentPlayer.playerName} generó {deGenerated} DEs. Total: {currentPlayer.currentDE}");
+        int totalDEs = buildingDEs + strategicDEs;
+        if (totalDEs > 0)   currentPlayer.AddDE(totalDEs);
+        if (strategicPow > 0) currentPlayer.AddPower(strategicPow);
 
         DiceSystem.Instance.Reset();
         EnterPhase(TurnPhase.RollDice);
@@ -110,23 +144,18 @@ public class TurnManager : MonoBehaviour
         onTurnChanged?.Invoke(currentPlayer);
         onTurnNumber?.Invoke(turnNumber);
 
+        PlayerToken activeToken = (currentPlayer == hero) ? heroToken : villainToken;
+        Camera.main.GetComponent<IsometricCamera>()?.FocusOnTarget(activeToken.transform);
+
         Debug.Log($"[TurnManager] Ahora juega: {currentPlayer.playerName}");
         EnterPhase(TurnPhase.StartOfTurn);
     }
 
     public void RollDiceAndMove()
     {
-        Debug.Log($"[Dado] Botón presionado. Fase actual: {currentPhase}");
-
         if (currentPhase != TurnPhase.RollDice)
         {
             Debug.LogWarning("[Dado] BLOQUEADO: no es fase RollDice.");
-            return;
-        }
-
-        if (DiceSystem.Instance == null)
-        {
-            Debug.LogError("[Dado] BLOQUEADO: DiceSystem.Instance es null.");
             return;
         }
 
@@ -136,7 +165,6 @@ public class TurnManager : MonoBehaviour
         EnterPhase(TurnPhase.Action);
 
         PlayerToken activeToken = (currentPlayer == hero) ? heroToken : villainToken;
-        Debug.Log($"[Dado] Token activo: {activeToken?.name ?? "NULL"}");
         activeToken.ShowReachableTiles(result);
     }
 
@@ -163,18 +191,24 @@ public class TurnManager : MonoBehaviour
 
     bool CheckVictory()
     {
-        int totalTiles = GridManager.Instance.columns * GridManager.Instance.rows;
-        int owned = GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner);
-        if (owned >= totalTiles)
+        if (hero.currentPower >= powerGoal)
         {
-            Debug.Log($"[TurnManager] ¡{currentPlayer.playerName} domina el mapa!");
+            Debug.Log($"[TurnManager] ¡{hero.playerName} alcanzó la meta de Poder ({powerGoal})!");
+            VictorySystem.Instance?.DeclareVictory(hero, "Poder");
+            return true;
+        }
+        if (villain.currentPower >= powerGoal)
+        {
+            Debug.Log($"[TurnManager] ¡{villain.playerName} alcanzó la meta de Poder ({powerGoal})!");
+            VictorySystem.Instance?.DeclareVictory(villain, "Poder");
             return true;
         }
 
-        PlayerData rival = (currentPlayer == hero) ? villain : hero;
-        if (rival.currentHP <= 0)
+        int totalTiles = GridManager.Instance.columns * GridManager.Instance.rows;
+        if (GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner) >= totalTiles)
         {
-            Debug.Log($"[TurnManager] ¡{rival.playerName} fue eliminado!");
+            Debug.Log($"[TurnManager] ¡{currentPlayer.playerName} domina el mapa completo!");
+            VictorySystem.Instance?.DeclareVictory(currentPlayer, "Dominio Total");
             return true;
         }
 

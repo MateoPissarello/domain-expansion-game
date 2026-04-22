@@ -11,10 +11,13 @@ public class Tile : MonoBehaviour
     }
     public enum TileOwner { None, Hero, Villain }
 
+    public enum BuildingType { None, Aldea, Ciudad }
+
     [Header("Estado")]
     public TileType type = TileType.Normal;
     public TileOwner owner = TileOwner.None;
-    public bool hasBuilding = false;
+    public BuildingType buildingType { get; private set; } = BuildingType.None;
+    public bool hasBuilding => buildingType != BuildingType.None;
 
     [Header("Posición en el Grid")]
     public int gridX;
@@ -92,6 +95,13 @@ public class Tile : MonoBehaviour
     public void ClearOccupant() => occupant = null;
     public bool IsOccupied() => occupant != null;
 
+
+    // ── Edificio ──────────────────────────────────
+    public void SetBuilding(BuildingType type)
+    {
+        buildingType = type;
+        RefreshVisuals();
+    }
 
     // ── Dueño ─────────────────────────────────────
     public void SetOwner(TileOwner newOwner)

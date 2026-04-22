@@ -193,4 +193,12 @@ public class GridManager : MonoBehaviour
             if (t.owner == owner) count++;
         return count;
     }
+
+    public int CountTilesByType(Tile.TileType type)
+    {
+        int count = 0;
+        foreach (Tile t in grid)
+            if (t.type == type) count++;
+        return count;
+    }
 }

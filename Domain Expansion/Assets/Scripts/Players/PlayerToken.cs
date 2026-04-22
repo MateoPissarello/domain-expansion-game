@@ -47,57 +47,39 @@ public class PlayerToken : MonoBehaviour
     // ─────────────────────────────────────────────
     public static void HandleTileClick(Tile clickedTile)
     {
-        // ¿Hay un token seleccionado esperando destino?
-        if (selectedToken != null)
-        {
-            // Click en casilla resaltada → mover
-            if (highlightedTiles.Contains(clickedTile) && !clickedTile.IsOccupied())
-            {
-                selectedToken.MoveTo(clickedTile);
-                ClearSelection();
-                return;
-            }
+        if (selectedToken == null) return;
 
-            // Click en otro lado → cancelar selección
+        // Click en casilla resaltada → mover
+        if (highlightedTiles.Contains(clickedTile) && !clickedTile.IsOccupied())
+        {
+            selectedToken.MoveTo(clickedTile);
             ClearSelection();
             return;
         }
 
-        // ¿Se hizo click sobre un token?
-        if (clickedTile.IsOccupied())
-        {
-            PlayerToken token = clickedTile.occupant;
-
-            // Solo puede seleccionarse el token del jugador activo
-            if (!TurnManager.Instance.IsCurrentPlayer(token.playerData)) return;
-            if (!TurnManager.Instance.CanAct()) return;
-            if (TurnManager.Instance.pendingAction != TurnManager.PlayerAction.Move &&
-                TurnManager.Instance.pendingAction != TurnManager.PlayerAction.None) return;
-
-            SelectToken(token);
-        }
+        // Click fuera → cancelar selección
+        ClearSelection();
     }
 
     // ─────────────────────────────────────────────
     // SELECCIÓN
     // ─────────────────────────────────────────────
-    static void SelectToken(PlayerToken token)
+    // Llamado por TurnManager después de tirar el dado
+    public void ShowReachableTiles(int diceRoll)
     {
         ClearSelection();
+        selectedToken = this;
 
-        selectedToken = token;
-        TurnManager.Instance.SelectAction(TurnManager.PlayerAction.Move);
-
-        // Resaltar casillas alcanzables
         GridManager gm = GridManager.Instance;
         for (int x = 0; x < gm.columns; x++)
         {
             for (int z = 0; z < gm.rows; z++)
             {
                 Tile t = gm.GetTile(x, z);
-                int dist = token.currentTile.ManhattanDistance(t);
+                int dist = currentTile.ManhattanDistance(t);
 
-                if (dist > 0 && dist <= token.moveRange && !t.IsOccupied())
+                // Exactamente el número del dado, no ocupada por rival
+                if (dist == diceRoll && t.occupant != this)
                 {
                     t.SetHighlight(true);
                     highlightedTiles.Add(t);
@@ -105,11 +87,10 @@ public class PlayerToken : MonoBehaviour
             }
         }
 
-        // Resaltar la casilla del token seleccionado
-        token.currentTile.SetHighlight(false); // amarillo = seleccionado
+        currentTile.SetHighlight(false); // amarillo = posición actual
 
-        Debug.Log($"[PlayerToken] {token.playerData.playerName} seleccionado. " +
-                  $"Casillas alcanzables: {highlightedTiles.Count}");
+        Debug.Log($"[PlayerToken] Dado={diceRoll}. " +
+                  $"Casillas destino posibles: {highlightedTiles.Count}");
     }
 
     public static void ClearSelection()

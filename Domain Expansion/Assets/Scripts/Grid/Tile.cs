@@ -2,7 +2,13 @@
 
 public class Tile : MonoBehaviour
 {
-    public enum TileType { Normal, Special, Empty }
+    public enum TileType
+    {
+        Normal,
+        DilemaMoral,      // activa carta de dilema
+        EventoMundo,      // activa carta de evento
+        Estrategica       // ubicación fija especial
+    }
     public enum TileOwner { None, Hero, Villain }
 
     [Header("Estado")]
@@ -37,13 +43,14 @@ public class Tile : MonoBehaviour
     public void RefreshVisuals()
     {
         if (tileRenderer == null) return;
-        if (isHighlighted) return; // no pisar el highlight
+        if (isHighlighted) return;
 
         Color baseColor = type switch
         {
-            TileType.Special => colorSpecial,
-            TileType.Empty => colorEmpty,
-            _ => colorNormal,
+            TileType.DilemaMoral => new Color(0.8f, 0.3f, 0.8f),  // morado
+            TileType.EventoMundo => new Color(0.3f, 0.6f, 1.0f),  // azul
+            TileType.Estrategica => new Color(1.0f, 0.4f, 0.1f),  // naranja
+            _ => new Color(0.55f, 0.76f, 0.29f) // verde normal
         };
 
         Color finalColor = owner switch

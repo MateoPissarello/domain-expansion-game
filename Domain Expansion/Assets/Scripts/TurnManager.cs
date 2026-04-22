@@ -3,10 +3,8 @@ using UnityEngine.Events;
 
 public class TurnManager : MonoBehaviour
 {
-    // ── Singleton ─────────────────────────────────
     public static TurnManager Instance { get; private set; }
 
-    // ── Jugadores ─────────────────────────────────
     [Header("Jugadores")]
     public PlayerData hero;
     public PlayerData villain;
@@ -15,23 +13,20 @@ public class TurnManager : MonoBehaviour
     public PlayerToken heroToken;
     public PlayerToken villainToken;
 
-    // ── Estado ────────────────────────────────────
     public PlayerData currentPlayer { get; private set; }
     public int turnNumber { get; private set; } = 1;
 
-    public enum TurnPhase { StartOfTurn, Action, EndOfTurn }
+    public enum TurnPhase { StartOfTurn, RollDice, Action, EndOfTurn }
     public TurnPhase currentPhase { get; private set; }
 
     public enum PlayerAction { None, Move, Build, Attack }
     public PlayerAction pendingAction { get; private set; } = PlayerAction.None;
     public bool actionUsed { get; private set; } = false;
 
-    // ── Eventos ───────────────────────────────────
     public UnityEvent<PlayerData> onTurnChanged;
     public UnityEvent<TurnPhase> onPhaseChanged;
     public UnityEvent<int> onTurnNumber;
 
-    // ─────────────────────────────────────────────
     void Awake()
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
@@ -45,17 +40,14 @@ public class TurnManager : MonoBehaviour
             Debug.LogError("[TurnManager] Asigna Hero y Villain en el Inspector.");
             return;
         }
-
         StartGame();
     }
 
-    // ─────────────────────────────────────────────
     void StartGame()
     {
         turnNumber = 1;
         currentPlayer = hero;
 
-        // Colocar tokens en esquinas opuestas
         Tile heroStart = GridManager.Instance.GetTile(0, 0);
         Tile villainStart = GridManager.Instance.GetTile(
             GridManager.Instance.columns - 1,
@@ -69,7 +61,6 @@ public class TurnManager : MonoBehaviour
         EnterPhase(TurnPhase.StartOfTurn);
     }
 
-    // ─────────────────────────────────────────────
     void EnterPhase(TurnPhase phase)
     {
         currentPhase = phase;
@@ -80,6 +71,9 @@ public class TurnManager : MonoBehaviour
         switch (phase)
         {
             case TurnPhase.StartOfTurn: HandleStartOfTurn(); break;
+            case TurnPhase.RollDice:
+                Debug.Log($"[TurnManager] {currentPlayer.playerName} debe lanzar el dado.");
+                break;
             case TurnPhase.Action:
                 actionUsed = false;
                 pendingAction = PlayerAction.None;
@@ -90,13 +84,20 @@ public class TurnManager : MonoBehaviour
 
     void HandleStartOfTurn()
     {
+        if (DiceSystem.Instance == null)
+        {
+            Debug.LogError("[TurnManager] DiceSystem no encontrado.");
+            return;
+        }
+
         int tilesOwned = GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner);
-        int deGenerated = tilesOwned * 2;
+        int deGenerated = tilesOwned;
         currentPlayer.AddDE(deGenerated);
 
         Debug.Log($"[TurnManager] {currentPlayer.playerName} generó {deGenerated} DEs. Total: {currentPlayer.currentDE}");
 
-        EnterPhase(TurnPhase.Action);
+        DiceSystem.Instance.Reset();
+        EnterPhase(TurnPhase.RollDice);
     }
 
     void HandleEndOfTurn()
@@ -113,7 +114,32 @@ public class TurnManager : MonoBehaviour
         EnterPhase(TurnPhase.StartOfTurn);
     }
 
-    // ─────────────────────────────────────────────
+    public void RollDiceAndMove()
+    {
+        Debug.Log($"[Dado] Botón presionado. Fase actual: {currentPhase}");
+
+        if (currentPhase != TurnPhase.RollDice)
+        {
+            Debug.LogWarning("[Dado] BLOQUEADO: no es fase RollDice.");
+            return;
+        }
+
+        if (DiceSystem.Instance == null)
+        {
+            Debug.LogError("[Dado] BLOQUEADO: DiceSystem.Instance es null.");
+            return;
+        }
+
+        int result = DiceSystem.Instance.Roll();
+        Debug.Log($"[Dado] Resultado: {result}");
+
+        EnterPhase(TurnPhase.Action);
+
+        PlayerToken activeToken = (currentPlayer == hero) ? heroToken : villainToken;
+        Debug.Log($"[Dado] Token activo: {activeToken?.name ?? "NULL"}");
+        activeToken.ShowReachableTiles(result);
+    }
+
     public void SelectAction(PlayerAction action)
     {
         if (currentPhase != TurnPhase.Action) { Debug.LogWarning("[TurnManager] No es fase de acción."); return; }
@@ -135,16 +161,8 @@ public class TurnManager : MonoBehaviour
         EnterPhase(TurnPhase.EndOfTurn);
     }
 
-    // ─────────────────────────────────────────────
     bool CheckVictory()
     {
-        // TODO: activar cuando esté balanceado el sistema de DEs
-        // if (currentPlayer.currentDE >= 1000)
-        // {
-        //     Debug.Log($"[TurnManager] ¡{currentPlayer.playerName} ganó con 1000 DEs!");
-        //     return true;
-        // }
-
         int totalTiles = GridManager.Instance.columns * GridManager.Instance.rows;
         int owned = GridManager.Instance.CountTilesOwnedBy(currentPlayer.owner);
         if (owned >= totalTiles)
@@ -163,7 +181,6 @@ public class TurnManager : MonoBehaviour
         return false;
     }
 
-    // ─────────────────────────────────────────────
     public bool IsCurrentPlayer(PlayerData player) => player == currentPlayer;
     public bool IsActionPhase() => currentPhase == TurnPhase.Action;
     public bool CanAct() => IsActionPhase() && !actionUsed;

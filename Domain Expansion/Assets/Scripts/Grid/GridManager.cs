@@ -46,6 +46,7 @@ public class GridManager : MonoBehaviour
         float offsetX = (columns - 1) * tileSize / 2f;
         float offsetZ = (rows - 1) * tileSize / 2f;
 
+        // Generar todas las casillas normales primero
         for (int x = 0; x < columns; x++)
         {
             for (int z = 0; z < rows; z++)
@@ -62,17 +63,46 @@ public class GridManager : MonoBehaviour
                 Tile tile = tileObj.AddComponent<Tile>();
                 tile.gridX = x;
                 tile.gridZ = z;
-
-                tile.type = (Random.value < specialTileChance)
-                    ? Tile.TileType.Special
-                    : Tile.TileType.Normal;
+                tile.type = Tile.TileType.Normal;
 
                 tile.RefreshVisuals();
                 grid[x, z] = tile;
             }
         }
 
+        // Distribuir casillas especiales aleatoriamente
+        // (evitando esquinas donde spawnan los jugadores)
+        AssignSpecialTiles(Tile.TileType.DilemaMoral, 10);
+        AssignSpecialTiles(Tile.TileType.EventoMundo, 5);
+        AssignSpecialTiles(Tile.TileType.Estrategica, 5);
+
         Debug.Log($"[GridManager] Tablero {columns}x{rows} generado.");
+    }
+    void AssignSpecialTiles(Tile.TileType type, int count)
+    {
+        // Casillas excluidas (esquinas de spawn)
+        var excluded = new System.Collections.Generic.HashSet<(int, int)>
+    {
+        (0, 0), (1, 0), (0, 1),                                      // esquina héroe
+        (columns-1, rows-1), (columns-2, rows-1), (columns-1, rows-2) // esquina villano
+    };
+
+        int assigned = 0;
+        int maxTries = 1000;
+
+        while (assigned < count && maxTries-- > 0)
+        {
+            int x = Random.Range(0, columns);
+            int z = Random.Range(0, rows);
+
+            Tile t = grid[x, z];
+            if (t.type == Tile.TileType.Normal && !excluded.Contains((x, z)))
+            {
+                t.type = type;
+                t.RefreshVisuals();
+                assigned++;
+            }
+        }
     }
     void HandleClick()
     {

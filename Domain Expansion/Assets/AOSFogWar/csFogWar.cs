@@ -472,8 +472,8 @@ namespace FischlWorks_FogWar
                 shadowcaster.ProcessLevelData(
                     fogRevealer._CurrentLevelCoordinates,
                     Mathf.RoundToInt(fogRevealer._SightRange / unitScale));
+                Debug.Log($"[csFogWar] Actualizando visibilidad para {fogRevealer.GetCurrentLevelCoordinates(this)}");
             }
-
             UpdateFogPlaneTextureTarget();
         }
 

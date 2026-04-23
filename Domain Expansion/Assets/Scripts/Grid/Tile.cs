@@ -27,6 +27,7 @@ public class Tile : MonoBehaviour
     public PlayerToken occupant { get; private set; }
 
     private Renderer tileRenderer;
+    private GameObject buildingVisual;
 
     // ── Colores ───────────────────────────────────
     private static readonly Color colorNormal = new Color(0.55f, 0.76f, 0.29f);
@@ -64,6 +65,7 @@ public class Tile : MonoBehaviour
         };
 
         tileRenderer.material.color = finalColor;
+
     }
 
     public void SetHighlight(bool reachable)
@@ -100,7 +102,40 @@ public class Tile : MonoBehaviour
     public void SetBuilding(BuildingType type)
     {
         buildingType = type;
+        RefreshBuildingVisual();
         RefreshVisuals();
+    }
+
+    void RefreshBuildingVisual()
+    {
+        if (buildingVisual != null)
+        {
+            Destroy(buildingVisual);
+            buildingVisual = null;
+        }
+        if (buildingType == BuildingType.None) return;
+
+        float topY = transform.position.y + transform.localScale.y / 2f;
+
+        if (buildingType == BuildingType.Aldea)
+        {
+            buildingVisual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            buildingVisual.transform.position = new Vector3(transform.position.x, topY + 0.18f, transform.position.z);
+            buildingVisual.transform.localScale = new Vector3(0.28f, 0.28f, 0.28f);
+            buildingVisual.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+            buildingVisual.GetComponent<Renderer>().material.color = new Color(0.55f, 0.3f, 0.1f);
+        }
+        else if (buildingType == BuildingType.Ciudad)
+        {
+            buildingVisual = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            buildingVisual.transform.position = new Vector3(transform.position.x, topY + 0.35f, transform.position.z);
+            buildingVisual.transform.localScale = new Vector3(0.22f, 0.35f, 0.22f);
+            buildingVisual.GetComponent<Renderer>().material.color = new Color(1f, 0.82f, 0.1f);
+        }
+
+        Destroy(buildingVisual.GetComponent<Collider>());
+        buildingVisual.transform.SetParent(transform);
+        buildingVisual.name = $"BuildingVisual_{buildingType}";
     }
 
     // ── Dueño ─────────────────────────────────────

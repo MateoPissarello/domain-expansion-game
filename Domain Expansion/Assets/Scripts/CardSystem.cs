@@ -27,8 +27,9 @@ public class CardSystem : MonoBehaviour
     public class EventCard
     {
         public string title;
-        public bool affectsBoth; // true = ambos jugadores, false = solo activo
-        public System.Action<PlayerData, PlayerData> effect; // (active, rival)
+        public string description;
+        public bool affectsBoth;
+        public System.Action<PlayerData, PlayerData> effect;
     }
 
     // ── Mazos ─────────────────────────────────────
@@ -36,6 +37,9 @@ public class CardSystem : MonoBehaviour
     private List<DilemmaCard> dilemmaDiscard = new();
     private List<EventCard>   eventDeck     = new();
     private List<EventCard>   eventDiscard  = new();
+
+    // Set to true by CardUI so auto-resolve is skipped
+    public bool hasUIListener = false;
 
     // Carta de dilema activa esperando resolución
     private DilemmaCard pendingDilemma;
@@ -70,8 +74,7 @@ public class CardSystem : MonoBehaviour
 
         Debug.Log($"[CardSystem] Dilema: \"{card.title}\" — A) {card.heroicText} | B) {card.villainousText}");
         onDilemmaDrawn?.Invoke(card, player);
-        // Si no hay UI conectada, auto-resuelve con la opción coherente al rol
-        if (onDilemmaDrawn == null || onDilemmaDrawn.GetPersistentEventCount() == 0)
+        if (!hasUIListener)
             ResolveDilemma(player.role == PlayerData.Role.Hero ? DilemmaChoice.Heroic : DilemmaChoice.Villainous);
     }
 
@@ -214,33 +217,52 @@ public class CardSystem : MonoBehaviour
     void BuildEventCards()
     {
         // Solo activo
-        AddEvent("Hallazgo Inesperado",   false, (p, r) => p.AddDE(4));
-        AddEvent("Refuerzos Misteriosos", false, (p, r) => p.AddPower(2));
-        AddEvent("Viento a Favor",        false, (p, r) => { /* TODO: +3 pasos extra este turno */ Debug.Log("[CardSystem] Viento a Favor: pendiente integración con PlayerToken"); });
-        AddEvent("Inspiración Repentina", false, (p, r) => { /* TODO: próxima construcción -2 DEs */ Debug.Log("[CardSystem] Inspiración Repentina: pendiente BuildingSystem"); });
-        AddEvent("Golpe de Suerte",       false, (p, r) => { /* TODO: mover distancia adicional */ Debug.Log("[CardSystem] Golpe de Suerte: pendiente PlayerToken"); });
-        AddEvent("Traición Interna",      false, (p, r) => LoseRandomTile(p));
-        AddEvent("Plaga",                 false, (p, r) => { /* TODO: producción DEs = 0 este turno */ Debug.Log("[CardSystem] Plaga: pendiente TurnManager"); });
-        AddEvent("Emboscada",             false, (p, r) => { LoseRandomTile(p); Debug.Log("[CardSystem] Emboscada: rival elige la casilla (simplificado a aleatoria)"); });
-        AddEvent("Deuda Pendiente",       false, (p, r) => p.SpendDE(3));
-        AddEvent("Maldición Antigua",     false, (p, r) => p.RemovePower(2));
+        AddEvent("Hallazgo Inesperado",   false, (p, r) => p.AddDE(4),           "Encontraste algo valioso. Ganás 4 DEs.");
+        AddEvent("Refuerzos Misteriosos", false, (p, r) => p.AddPower(2),         "Aliados inesperados. Ganás 2 Poder.");
+        AddEvent("Viento a Favor", false, (p, r) => TurnManager.Instance.SetExtraSteps(3), "El destino juega a tu favor. Tu próximo movimiento tiene 3 pasos extra.");
+        AddEvent("Inspiración Repentina", false, (p, r) => TurnManager.Instance.SetBuildingDiscount(2), "Una idea brillante. Tu próxima construcción cuesta 2 DEs menos.");
+        AddEvent("Golpe de Suerte", false, (p, r) => TurnManager.Instance.SetExtraSteps(DiceSystem.Instance.RollForCombat()), "La suerte sonríe. Tirás el dado una vez más y sumás los pasos.");
+        AddEvent("Traición Interna",      false, (p, r) => LoseRandomTile(p),    "Una traición en tus filas. Perdés una casilla aleatoria.");
+        AddEvent("Plaga", false, (p, r) => TurnManager.Instance.SetZeroDEProduction(), "Una enfermedad azota tu territorio. Tu producción de DEs es 0 este turno.");
+        AddEvent("Emboscada",             false, (p, r) => LoseRandomTile(p),    "¡Te tendieron una trampa! Perdés una casilla aleatoria.");
+        AddEvent("Deuda Pendiente",       false, (p, r) => p.SpendDE(3),          "Debés pagar lo que pediste. Perdés 3 DEs.");
+        AddEvent("Maldición Antigua",     false, (p, r) => p.RemovePower(2),      "Una maldición cae sobre vos. Perdés 2 Poder.");
 
         // Ambos jugadores
-        AddEvent("Tormenta del Reino",    true,  (p, r) => { TormentaDelReino(p); TormentaDelReino(r); });
-        AddEvent("Crisis Económica",      true,  (p, r) => { /* TODO: producción aldeas = 0 */ Debug.Log("[CardSystem] Crisis Económica: pendiente TurnManager"); });
-        AddEvent("Alianza Temporal",      true,  (p, r) => { /* TODO: bloquear combate este turno */ Debug.Log("[CardSystem] Alianza Temporal: pendiente TurnManager"); });
-        AddEvent("Terremoto",             true,  (p, r) => { LoseRandomTiles(p, 3); LoseRandomTiles(r, 3); });
-        AddEvent("Festival del Reino",    true,  (p, r) => { p.AddDE(3); r.AddDE(3); });
-        AddEvent("Hambruna",              true,  (p, r) => { p.SpendDE(2); r.SpendDE(2); });
-        AddEvent("Año de Abundancia",     true,  (p, r) => { /* TODO: producción ciudades ×2 */ Debug.Log("[CardSystem] Año de Abundancia: pendiente TurnManager"); });
-        AddEvent("Marea de Cambio",       true,  (p, r) => MareaDelCambio(p, r));
-        AddEvent("Mercado Negro",         true,  (p, r) => { /* TODO: opción de comprar 1 Poder = 3 DEs */ Debug.Log("[CardSystem] Mercado Negro: pendiente UI"); });
-        AddEvent("Paz Forzada",           true,  (p, r) => { /* TODO: bloquear construcción y combate */ Debug.Log("[CardSystem] Paz Forzada: pendiente TurnManager"); });
+        AddEvent("Tormenta del Reino",    true,  (p, r) => { TormentaDelReino(p); TormentaDelReino(r); },
+                                                                                   "Una tormenta arrasa el reino. Ambos pierden 1 DE por cada aldea.");
+        AddEvent("Crisis Económica", true, (p, r) => TurnManager.Instance.SetZeroAldeasProduction(), "El comercio colapsa. La producción de aldeas es 0 este turno.");
+        AddEvent("Alianza Temporal", true, (p, r) => TurnManager.Instance.SetBlockCombat(), "Una tregua impuesta. Ningún enfrentamiento puede ocurrir este turno.");
+        AddEvent("Terremoto",             true,  (p, r) => { LoseRandomTiles(p, 3); LoseRandomTiles(r, 3); },
+                                                                                   "La tierra tiembla. Ambos pierden 3 casillas aleatorias.");
+        AddEvent("Festival del Reino",    true,  (p, r) => { p.AddDE(3); r.AddDE(3); },
+                                                                                   "¡Todo el pueblo celebra! Ambos ganan 3 DEs.");
+        AddEvent("Hambruna",              true,  (p, r) => { p.SpendDE(2); r.SpendDE(2); },
+                                                                                   "Escasea la comida. Ambos pierden 2 DEs.");
+        AddEvent("Año de Abundancia", true, (p, r) => TurnManager.Instance.SetDoubleCiudadProduction(), "Cosechas abundantes. La producción de ciudades se duplica este turno.");
+        AddEvent("Marea de Cambio",       true,  (p, r) => MareaDelCambio(p, r), "Las tornas cambian. El líder pierde 2 Poder, el rezagado gana 2 Poder.");
+        AddEvent("Mercado Negro", true, (p, r) => { MercadoNegro(p); MercadoNegro(r); }, "Alguien ofrece un trato turbio. Podés comprar 1 Poder por 3 DEs.");
+        AddEvent("Paz Forzada", true, (p, r) => { TurnManager.Instance.SetBlockCombat(); TurnManager.Instance.SetBlockBuilding(); },"Una paz impuesta. Nadie puede construir ni atacar este turno.");
     }
 
-    void AddEvent(string title, bool affectsBoth, System.Action<PlayerData, PlayerData> effect)
+    void AddEvent(string title, bool affectsBoth, System.Action<PlayerData, PlayerData> effect, string description = "")
     {
-        eventDeck.Add(new EventCard { title = title, affectsBoth = affectsBoth, effect = effect });
+        eventDeck.Add(new EventCard { title = title, description = description, affectsBoth = affectsBoth, effect = effect });
+    }
+
+
+    void MercadoNegro(PlayerData player)
+    {
+        if (player.currentDE >= 3)
+        {
+            player.SpendDE(3);
+            player.AddPower(1);
+            Debug.Log($"[CardSystem] Mercado Negro: {player.playerName} compró 1 Poder por 3 DEs");
+        }
+        else
+        {
+            Debug.Log($"[CardSystem] Mercado Negro: {player.playerName} no tiene suficientes DEs");
+        }
     }
 
     // ── Efectos de carta ──────────────────────────

@@ -32,11 +32,48 @@ public class TurnManager : MonoBehaviour
     public UnityEvent<PlayerData> onTurnChanged;
     public UnityEvent<TurnPhase> onPhaseChanged;
     public UnityEvent<int> onTurnNumber;
+    public UnityEvent<int> onDiceRolled;
+
+    [Header("Timer de turno")]
+    public float turnTimeLimit = 60f;
+    private float turnTimer = 0f;
+    private bool  turnTimerActive = false;
+    public float TurnTimeRemaining => turnTimerActive ? Mathf.Max(0f, turnTimer) : 0f;
+
+
+    private bool firstRoundComplete = false;
+    public bool FirstRoundComplete => firstRoundComplete;
+    private PlayerData firstPlayer;
+
+    // ── Flags de turno (usados por efectos de cartas) ──
+    public bool blockCombatThisTurn { get; private set; } = false;
+    public bool blockBuildingThisTurn { get; private set; } = false;
+    public bool zeroDEProductionThisTurn { get; private set; } = false;
+    public bool zeroAldeasProductionThisTurn { get; private set; } = false;
+    public bool doubleCiudadProductionThisTurn { get; private set; } = false;
+    public int extraStepsThisTurn { get; private set; } = 0;
+    public int buildingDiscountThisTurn { get; private set; } = 0;
+
+    // Métodos para que CardSystem los active
+    public void SetBlockCombat() => blockCombatThisTurn = true;
+    public void SetBlockBuilding() => blockBuildingThisTurn = true;
+    public void SetZeroDEProduction() => zeroDEProductionThisTurn = true;
+    public void SetZeroAldeasProduction() => zeroAldeasProductionThisTurn = true;
+    public void SetDoubleCiudadProduction() => doubleCiudadProductionThisTurn = true;
+    public void SetExtraSteps(int steps) => extraStepsThisTurn += steps;
+    public void SetBuildingDiscount(int d) => buildingDiscountThisTurn = Mathf.Max(buildingDiscountThisTurn, d);
 
     void Awake()
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+    }
+
+    void Update()
+    {
+        if (!turnTimerActive) return;
+        turnTimer -= Time.deltaTime;
+        if (turnTimer <= 0f) { turnTimerActive = false; EndTurn(); }
     }
 
     void Start()
@@ -57,27 +94,41 @@ public class TurnManager : MonoBehaviour
         goalFactor = Mathf.Clamp(factor, 0.1f, 1f);
     }
 
-    public void StartGame(bool heroAtCorner00 = true)
+    // cornerIdx: 0=InfIzq(0,0)  1=InfDer(cols-1,0)  2=SupIzq(0,rows-1)  3=SupDer(cols-1,rows-1)
+    // heroGoesFirst: true si el Héroe ganó el dado inicial y por tanto empieza
+    public void StartGame(int winnerCornerIdx = 0, bool heroGoesFirst = true)
     {
-        turnNumber = 1;
-        currentPlayer = hero;
+        int cols = GridManager.Instance.columns;
+        int rows = GridManager.Instance.rows;
+
+        (int x, int z)[] corners = { (0,0), (cols-1,0), (0,rows-1), (cols-1,rows-1) };
+        (int x, int z)[] rivals  = { (cols-1,rows-1), (0,rows-1), (cols-1,0), (0,0) };
+
+        int idx = Mathf.Clamp(winnerCornerIdx, 0, 3);
+        var (wx, wz) = corners[idx];
+        var (rx, rz) = rivals[idx];
+
+        Tile heroStart    = heroGoesFirst
+            ? GridManager.Instance.GetTile(wx, wz)
+            : GridManager.Instance.GetTile(rx, rz);
+        Tile villainStart = heroGoesFirst
+            ? GridManager.Instance.GetTile(rx, rz)
+            : GridManager.Instance.GetTile(wx, wz);
+
+        turnNumber    = 1;
+        currentPlayer = heroGoesFirst ? hero : villain;
+        firstPlayer = currentPlayer;
 
         CalculatePowerGoal();
 
-        Tile heroStart = heroAtCorner00
-            ? GridManager.Instance.GetTile(0, 0)
-            : GridManager.Instance.GetTile(GridManager.Instance.columns - 1, GridManager.Instance.rows - 1);
-        Tile villainStart = heroAtCorner00
-            ? GridManager.Instance.GetTile(GridManager.Instance.columns - 1, GridManager.Instance.rows - 1)
-            : GridManager.Instance.GetTile(0, 0);
-
         heroToken.PlaceOnTile(heroStart);
         villainToken.PlaceOnTile(villainStart);
-
         BuildingSystem.Instance.PlaceStartingBuildings(heroStart, villainStart);
 
-        Camera.main.GetComponent<IsometricCamera>()?.FocusOnTarget(heroToken.transform);
-        Debug.Log($"[TurnManager] ¡Partida iniciada! Meta de Poder: {powerGoal}");
+        PlayerToken activeToken = heroGoesFirst ? heroToken : villainToken;
+        Camera.main.GetComponent<IsometricCamera>()?.FocusOnTarget(activeToken.transform);
+        Debug.Log($"[TurnManager] ¡Partida iniciada! Empieza {currentPlayer.playerName}. Meta de Poder: {powerGoal}");
+        onTurnChanged?.Invoke(currentPlayer);   // notifica UI del jugador inicial
         EnterPhase(TurnPhase.StartOfTurn);
     }
 
@@ -116,18 +167,27 @@ public class TurnManager : MonoBehaviour
 
     void HandleStartOfTurn()
     {
+        // Reset flags de turno
+        blockCombatThisTurn = false;
+        blockBuildingThisTurn = false;
+        zeroDEProductionThisTurn = false;
+        zeroAldeasProductionThisTurn = false;
+        doubleCiudadProductionThisTurn = false;
+        extraStepsThisTurn = 0;
+        buildingDiscountThisTurn = 0;
+
         if (DiceSystem.Instance == null)
         {
             Debug.LogError("[TurnManager] DiceSystem no encontrado.");
             return;
         }
 
-        int buildingDEs   = BuildingSystem.Instance.ProduceDEs(currentPlayer);
-        int strategicDEs  = StrategicLocationManager.Instance?.ProduceDEs(currentPlayer) ?? 0;
-        int strategicPow  = StrategicLocationManager.Instance?.ProducePower(currentPlayer) ?? 0;
+        int buildingDEs = zeroDEProductionThisTurn ? 0 : BuildingSystem.Instance.ProduceDEs(currentPlayer, zeroAldeasProductionThisTurn, doubleCiudadProductionThisTurn);
+        int strategicDEs = StrategicLocationManager.Instance?.ProduceDEs(currentPlayer) ?? 0;
+        int strategicPow = StrategicLocationManager.Instance?.ProducePower(currentPlayer) ?? 0;
 
         int totalDEs = buildingDEs + strategicDEs;
-        if (totalDEs > 0)   currentPlayer.AddDE(totalDEs);
+        if (totalDEs > 0) currentPlayer.AddDE(totalDEs);
         if (strategicPow > 0) currentPlayer.AddPower(strategicPow);
 
         DiceSystem.Instance.Reset();
@@ -140,6 +200,9 @@ public class TurnManager : MonoBehaviour
 
         currentPlayer = (currentPlayer == hero) ? villain : hero;
         if (currentPlayer == hero) turnNumber++;
+
+        if (!firstRoundComplete && currentPlayer == firstPlayer)
+            firstRoundComplete = true;
 
         onTurnChanged?.Invoke(currentPlayer);
         onTurnNumber?.Invoke(turnNumber);
@@ -159,8 +222,10 @@ public class TurnManager : MonoBehaviour
             return;
         }
 
-        int result = DiceSystem.Instance.Roll();
+        int result = DiceSystem.Instance.Roll() + extraStepsThisTurn;
+        extraStepsThisTurn = 0; // resetear después de usar
         Debug.Log($"[Dado] Resultado: {result}");
+        onDiceRolled?.Invoke(result);
 
         EnterPhase(TurnPhase.Action);
 
@@ -179,16 +244,38 @@ public class TurnManager : MonoBehaviour
     {
         actionUsed = true;
         pendingAction = PlayerAction.None;
+        // Inicia cuenta regresiva: si no termina el turno en turnTimeLimit segundos, lo hace automáticamente
+        turnTimer       = turnTimeLimit;
+        turnTimerActive = true;
     }
 
     public void EndTurn()
     {
         if (currentPhase != TurnPhase.Action) { Debug.LogWarning("[TurnManager] Solo puedes terminar en fase Action."); return; }
+        turnTimerActive = false;
         PlayerToken.ClearSelection();
         Debug.Log($"[TurnManager] {currentPlayer.playerName} terminó su turno.");
         EnterPhase(TurnPhase.EndOfTurn);
     }
+    void TryShowBuildingOnCurrentTile()
+    {
+        if (!firstRoundComplete) return;
+        if (blockBuildingThisTurn) return;
 
+        PlayerToken activeToken = (currentPlayer == hero) ? heroToken : villainToken;
+        Tile tile = activeToken.currentTile;
+
+        if (tile == null) return;
+        if (tile.owner != currentPlayer.owner) return;
+
+        bool canAldea = BuildingSystem.Instance.CanBuildAldea(tile, currentPlayer);
+        bool canCiudad = BuildingSystem.Instance.CanUpgrade(tile, currentPlayer);
+        bool hasCities = BuildingSystem.Instance.GetCities(currentPlayer).Count > 0;
+        bool canExpand = currentPlayer.currentDE >= BuildingSystem.EXPAND_COST && hasCities;
+
+        if (canAldea || canCiudad || canExpand)
+            BuildingUI.Instance?.ShowForTile(tile, currentPlayer);
+    }
     bool CheckVictory()
     {
         if (hero.currentPower >= powerGoal)

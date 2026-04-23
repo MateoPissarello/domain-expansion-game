@@ -19,6 +19,7 @@ public class GridManager : MonoBehaviour
     public Tile[,] grid { get; private set; }
 
     private Tile hoveredTile;
+    private System.Action<Tile> expandCallback; // ← agregar aquí
 
     void Awake()
     {
@@ -71,30 +72,57 @@ public class GridManager : MonoBehaviour
         }
 
         // Distribuir casillas especiales aleatoriamente
-        // (evitando esquinas donde spawnan los jugadores)
-        AssignSpecialTiles(Tile.TileType.DilemaMoral, 10);
-        AssignSpecialTiles(Tile.TileType.EventoMundo, 5);
-        AssignSpecialTiles(Tile.TileType.Estrategica, 5);
+        AssignStrategicTiles();         // posiciones fijas según diseño (escalan al tamaño del grid)
+        AssignSpecialTiles(Tile.TileType.DilemaMoral, 40);
+        AssignSpecialTiles(Tile.TileType.EventoMundo, 20);
 
         Debug.Log($"[GridManager] Tablero {columns}x{rows} generado.");
     }
+
+    // Posiciones fijas del doc (diseñadas para 30×36), escaladas proporcionalmente
+    void AssignStrategicTiles()
+    {
+        // Fracciones del doc: (14/30,17/36), (7/30,9/36), (22/30,9/36), (7/30,26/36), (22/30,26/36)
+        (float fx, float fz)[] fracs =
+        {
+            (14f/30f, 17f/36f), // Centro
+            ( 7f/30f,  9f/36f), // Cuadrante Héroe
+            (22f/30f,  9f/36f), // Cuadrante central-derecho
+            ( 7f/30f, 26f/36f), // Cuadrante central-izquierdo
+            (22f/30f, 26f/36f), // Cuadrante Villano
+        };
+        foreach (var (fx, fz) in fracs)
+        {
+            int x = Mathf.Clamp(Mathf.RoundToInt(fx * (columns - 1)), 0, columns - 1);
+            int z = Mathf.Clamp(Mathf.RoundToInt(fz * (rows    - 1)), 0, rows    - 1);
+            if (grid[x, z].type == Tile.TileType.Normal)
+            {
+                grid[x, z].type = Tile.TileType.Estrategica;
+                grid[x, z].RefreshVisuals();
+            }
+        }
+    }
+
     void AssignSpecialTiles(Tile.TileType type, int count)
     {
-        // Casillas excluidas (esquinas de spawn)
-        var excluded = new System.Collections.Generic.HashSet<(int, int)>
-    {
-        (0, 0), (1, 0), (0, 1),                                      // esquina héroe
-        (columns-1, rows-1), (columns-2, rows-1), (columns-1, rows-2) // esquina villano
-    };
+        // Excluye las 4 esquinas de spawn + zona central 3×3 de cada estratégica ya asignada
+        var excluded = new System.Collections.Generic.HashSet<(int, int)>();
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            excluded.Add((dx, dz));                                          // esquina (0,0)
+            excluded.Add((columns-1+dx, dz));                                // esquina (cols-1,0)
+            excluded.Add((dx, rows-1+dz));                                   // esquina (0,rows-1)
+            excluded.Add((columns-1+dx, rows-1+dz));                         // esquina (cols-1,rows-1)
+        }
 
         int assigned = 0;
-        int maxTries = 1000;
+        int maxTries = 5000;
 
         while (assigned < count && maxTries-- > 0)
         {
             int x = Random.Range(0, columns);
             int z = Random.Range(0, rows);
-
             Tile t = grid[x, z];
             if (t.type == Tile.TileType.Normal && !excluded.Contains((x, z)))
             {
@@ -103,12 +131,25 @@ public class GridManager : MonoBehaviour
                 assigned++;
             }
         }
+        if (assigned < count)
+            Debug.LogWarning($"[GridManager] Solo se asignaron {assigned}/{count} casillas de tipo {type}");
     }
     void HandleClick()
     {
         if (Mouse.current == null) return;
         if (!Mouse.current.leftButton.wasPressedThisFrame) return;
 
+        if (expandCallback != null)
+        {
+            Vector2 expandMousePos = Mouse.current.position.ReadValue();
+            Ray expandRay = Camera.main.ScreenPointToRay(expandMousePos);
+            if (Physics.Raycast(expandRay, out RaycastHit expandHit, Mathf.Infinity))
+            {
+                Tile tile = expandHit.collider.GetComponent<Tile>();
+                if (tile != null) expandCallback.Invoke(tile);
+            }
+            return;
+        }
         Vector2 mousePos = Mouse.current.position.ReadValue();
         Ray ray = Camera.main.ScreenPointToRay(mousePos);
 
@@ -130,7 +171,11 @@ public class GridManager : MonoBehaviour
     {
         if (Keyboard.current == null) return;
         if (Keyboard.current.spaceKey.wasPressedThisFrame)
+        {
+            if (CardUI.Instance != null && CardUI.Instance.IsBlocking) return;
+            if (BuildingUI.Instance != null && BuildingUI.Instance.IsBlocking) return;
             TurnManager.Instance.EndTurn();
+        }
     }
     void HandleHover()
     {
@@ -165,7 +210,10 @@ public class GridManager : MonoBehaviour
             hoveredTile = null;
         }
     }
-
+    public void SetExpandCallback(System.Action<Tile> callback)
+    {
+        expandCallback = callback;
+    }
     public Tile GetTile(int x, int z)
     {
         if (x < 0 || x >= columns || z < 0 || z >= rows) return null;

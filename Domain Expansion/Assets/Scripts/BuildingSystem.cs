@@ -17,14 +17,16 @@ public class BuildingSystem : MonoBehaviour
 
     // ── Producción ────────────────────────────────
     // Llamado al inicio de cada turno por TurnManager
-    public int ProduceDEs(PlayerData player)
+    public int ProduceDEs(PlayerData player, bool skipAldeas = false, bool doubleCiudades = false)
     {
         int total = 0;
         foreach (Tile t in GridManager.Instance.grid)
         {
             if (t.owner != player.owner) continue;
-            if (t.buildingType == Tile.BuildingType.Aldea)  total += 1;
-            if (t.buildingType == Tile.BuildingType.Ciudad) total += 3;
+            if (t.buildingType == Tile.BuildingType.Aldea && !skipAldeas)
+                total += 1;
+            if (t.buildingType == Tile.BuildingType.Ciudad)
+                total += doubleCiudades ? 6 : 3;
         }
         return total;
     }
@@ -33,30 +35,36 @@ public class BuildingSystem : MonoBehaviour
     // Construir aldea en casilla propia vacía
     public bool BuildAldea(Tile tile, PlayerData player)
     {
-        if (!CanBuildAldea(tile, player))
+        int cost = Mathf.Max(0, ALDEA_COST - TurnManager.Instance.buildingDiscountThisTurn);
+
+        if (!CanBuildAldea(tile, player) || player.currentDE < cost)
         {
             Debug.LogWarning($"[BuildingSystem] {player.playerName} no puede construir aldea en ({tile.gridX},{tile.gridZ})");
             return false;
         }
-        player.SpendDE(ALDEA_COST);
+
+        player.SpendDE(cost);
         tile.SetBuilding(Tile.BuildingType.Aldea);
         player.AddPower(1);
-        Debug.Log($"[BuildingSystem] {player.playerName} construyó Aldea en ({tile.gridX},{tile.gridZ}) — costo {ALDEA_COST} DEs, +1 Poder");
+        Debug.Log($"[BuildingSystem] {player.playerName} construyó Aldea en ({tile.gridX},{tile.gridZ}) — costo {cost} DEs, +1 Poder");
         return true;
     }
 
     // Mejorar aldea a ciudad
     public bool UpgradeToCiudad(Tile tile, PlayerData player)
     {
-        if (!CanUpgrade(tile, player))
+        int cost = Mathf.Max(0, CIUDAD_COST - TurnManager.Instance.buildingDiscountThisTurn);
+
+        if (!CanUpgrade(tile, player) || player.currentDE < cost)
         {
             Debug.LogWarning($"[BuildingSystem] {player.playerName} no puede mejorar a ciudad en ({tile.gridX},{tile.gridZ})");
             return false;
         }
-        player.SpendDE(CIUDAD_COST);
+
+        player.SpendDE(cost);
         tile.SetBuilding(Tile.BuildingType.Ciudad);
         player.AddPower(3);
-        Debug.Log($"[BuildingSystem] {player.playerName} mejoró a Ciudad en ({tile.gridX},{tile.gridZ}) — costo {CIUDAD_COST} DEs, +3 Poder");
+        Debug.Log($"[BuildingSystem] {player.playerName} mejoró a Ciudad en ({tile.gridX},{tile.gridZ}) — costo {cost} DEs, +3 Poder");
         return true;
     }
 
@@ -102,11 +110,13 @@ public class BuildingSystem : MonoBehaviour
     // ── Validaciones ──────────────────────────────
     public bool CanBuildAldea(Tile tile, PlayerData player) =>
         tile.owner == player.owner &&
+        tile.type != Tile.TileType.Estrategica &&
         tile.buildingType == Tile.BuildingType.None &&
         player.currentDE >= ALDEA_COST;
 
     public bool CanUpgrade(Tile tile, PlayerData player) =>
         tile.owner == player.owner &&
+        tile.type != Tile.TileType.Estrategica &&
         tile.buildingType == Tile.BuildingType.Aldea &&
         player.currentDE >= CIUDAD_COST;
 

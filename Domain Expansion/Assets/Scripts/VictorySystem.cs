@@ -32,8 +32,9 @@ public class VictorySystem : MonoBehaviour
     void Start()
     {
         if (victoryPanel != null) victoryPanel.SetActive(false);
-        if (restartButton != null) restartButton.onClick.AddListener(OnRestart);
-        if (quitButton != null) quitButton.onClick.AddListener(OnQuit);
+        if (timerText   != null) timerText.gameObject.SetActive(false);  // oculto hasta que haya timer
+        if (restartButton  != null) restartButton.onClick.AddListener(OnRestart);
+        if (quitButton     != null) quitButton.onClick.AddListener(OnQuit);
         if (surrenderButton != null) surrenderButton.onClick.AddListener(OnSurrender);
     }
 
@@ -42,7 +43,12 @@ public class VictorySystem : MonoBehaviour
     {
         if (seconds <= 0) return;
         timeRemaining = seconds;
-        timerActive = true;
+        timerActive   = true;
+        if (timerText != null)
+        {
+            timerText.gameObject.SetActive(true);
+            UpdateTimerDisplay();
+        }
     }
 
     void Update()
@@ -72,8 +78,11 @@ public class VictorySystem : MonoBehaviour
     {
         var hero    = TurnManager.Instance.hero;
         var villain = TurnManager.Instance.villain;
-        // Whoever has more Power wins; tie goes to Hero
-        PlayerData winner = villain.currentPower > hero.currentPower ? villain : hero;
+        PlayerData winner;
+        if (hero.currentPower != villain.currentPower)
+            winner = hero.currentPower > villain.currentPower ? hero : villain;
+        else
+            winner = hero.currentDE >= villain.currentDE ? hero : villain; // desempate por DEs
         DeclareVictory(winner, "Tiempo");
     }
 

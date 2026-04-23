@@ -38,13 +38,14 @@ public class PlayerToken : MonoBehaviour
         currentTile.SetOccupant(this);
         tile.SetOwner(playerData.owner);
 
-        // La superficie del tile está en y + mitad de su escala
         float tileTopY = tile.transform.position.y + tile.transform.localScale.y / 2f;
         transform.position = new Vector3(
             tile.transform.position.x,
             tileTopY + tokenHeight,
             tile.transform.position.z
         );
+
+        RepositionSharedTile();
     }
 
     // ─────────────────────────────────────────────
@@ -115,11 +116,40 @@ public class PlayerToken : MonoBehaviour
         transform.position = end;
         isMoving = false;
 
-        // Si quedan pasos → resaltar siguientes opciones
+        // Reposicionar si dos tokens comparten casilla
+        RepositionSharedTile();
+        // Si el token anterior también tiene al rival, recentrarlo
+        PlayerToken rival = GetRivalToken();
+        if (rival != null && rival.currentTile == previous)
+            rival.RepositionSharedTile();
+
+        // Si quedan pasos → resaltar siguientes opciones (o pausar en casilla especial)
         if (remainingSteps > 0)
         {
-            currentTile.SetHighlight(false); // amarillo = posición actual
-            HighlightAdjacentTiles(currentTile);
+            currentTile.SetHighlight(false);
+
+            if (IsSpecialTile(currentTile) && CardUI.Instance != null)
+            {
+                // Limpiar highlights manualmente (HighlightAdjacentTiles no se llamó)
+                foreach (Tile t in highlightedTiles) t.ClearHighlight();
+                highlightedTiles.Clear();
+
+                PlayerToken self = this;
+                CardUI.Instance.ShowMidMovePopup(
+                    currentTile,
+                    onStay: () =>
+                    {
+                        TileResolver.Instance?.Resolve(self.currentTile, self.playerData);
+                        ClearSelection();
+                        TurnManager.Instance.ConfirmActionUsed();
+                    },
+                    onContinue: () => self.HighlightAdjacentTiles(self.currentTile)
+                );
+            }
+            else
+            {
+                HighlightAdjacentTiles(currentTile);
+            }
         }
         else
         {
@@ -129,6 +159,54 @@ public class PlayerToken : MonoBehaviour
             TurnManager.Instance.ConfirmActionUsed();
         }
     }
+
+    PlayerToken GetRivalToken()
+    {
+        if (TurnManager.Instance == null) return null;
+        return this == TurnManager.Instance.heroToken
+            ? TurnManager.Instance.villainToken
+            : TurnManager.Instance.heroToken;
+    }
+
+    void RepositionSharedTile()
+    {
+        if (currentTile == null || TurnManager.Instance == null) return;
+
+        PlayerToken rival = GetRivalToken();
+        float tileTopY = currentTile.transform.position.y + currentTile.transform.localScale.y / 2f;
+
+        if (rival == null || rival.currentTile != currentTile)
+        {
+            // Solo yo — centrar
+            transform.position = new Vector3(
+                currentTile.transform.position.x,
+                tileTopY + tokenHeight,
+                currentTile.transform.position.z
+            );
+        }
+        else
+        {
+            // Compartimos casilla — separar en X
+            float offset = currentTile.transform.localScale.x * 0.27f;
+            bool amHero  = (this == TurnManager.Instance.heroToken);
+
+            transform.position = new Vector3(
+                currentTile.transform.position.x + (amHero ? -offset : offset),
+                tileTopY + tokenHeight,
+                currentTile.transform.position.z
+            );
+            rival.transform.position = new Vector3(
+                currentTile.transform.position.x + (amHero ? offset : -offset),
+                tileTopY + rival.tokenHeight,
+                currentTile.transform.position.z
+            );
+        }
+    }
+
+    static bool IsSpecialTile(Tile tile) =>
+        tile.type == Tile.TileType.DilemaMoral ||
+        tile.type == Tile.TileType.EventoMundo ||
+        tile.type == Tile.TileType.Estrategica;
 
     void HighlightAdjacentTiles(Tile from)
     {

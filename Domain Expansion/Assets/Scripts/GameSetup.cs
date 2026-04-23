@@ -6,29 +6,35 @@ public class GameSetup : MonoBehaviour
 {
     public static GameSetup Instance { get; private set; }
 
-    [Header("Panel")]
+    [Header("Panel de configuración")]
     public GameObject setupPanel;
-
-    [Header("Campos de configuración")]
-    public TMP_Dropdown durationDropdown;   // Opcional; si null usa selectedDurationIdx
-    public TMP_InputField heroNameInput;
-    public TMP_InputField villainNameInput;
+    public TMP_Dropdown durationDropdown;
+    public TMP_InputField heroNameInput;      // Jugador 1
+    public TMP_InputField villainNameInput;   // Jugador 2
     public Button startButton;
+    public Button[] durationButtons;          // [0]=Corta, [1]=Normal, [2]=Larga
+    public TextMeshProUGUI cornerResultText;  // resultado del dado, oculto hasta presionar start
 
-    [Header("Botones de duración (alternativa al dropdown)")]
-    public Button[] durationButtons;        // [0]=Corta, [1]=Normal, [2]=Larga
+    [Header("Paneles de juego (ocultos hasta iniciar)")]
+    public GameObject[] gamePanels; // arrastra aquí: PanelHero, PanelVillain, TurnBanner, DiceButton, etc.
 
-    [Header("Resultado dado de esquinas")]
-    public TextMeshProUGUI cornerResultText;
+    [Header("Panel selección de esquina")]
+    public GameObject cornerSelectionPanel;
+    public TextMeshProUGUI cornerPromptText;
+    public Button[] cornerButtons;            // [0]=InfIzq [1]=InfDer [2]=SupIzq [3]=SupDer
 
-    // Corta=25% con timer 10min, Normal=35% sin timer, Larga=50% sin timer
+    // Duración: Corta=25%+30min | Normal=35%+sin límite | Larga=50%+sin límite
     private static readonly float[] goalFactors  = { 0.25f, 0.35f, 0.50f };
-    private static readonly float[] timerSeconds = { 600f,  0f,    0f    };
+    private static readonly float[] timerSeconds = { 1800f,  0f,    0f   };
 
-    private int selectedDurationIdx = 1; // Normal por defecto
-
+    private int   selectedDurationIdx = 1;
     private static readonly Color colorSelected   = new Color(0.15f, 0.55f, 0.15f);
     private static readonly Color colorUnselected = new Color(0.25f, 0.25f, 0.35f);
+
+    // Estado entre fases
+    private string pendingHeroName, pendingVillainName;
+    private float  pendingGoalFactor, pendingTimer;
+    private bool   pendingHeroGoesFirst;
 
     void Awake()
     {
@@ -38,38 +44,101 @@ public class GameSetup : MonoBehaviour
 
     void Start()
     {
+
+        if (gamePanels != null)
+            foreach (var panel in gamePanels)
+                if (panel != null) panel.SetActive(false);
+
         if (setupPanel != null) setupPanel.SetActive(true);
+        if (cornerSelectionPanel != null) cornerSelectionPanel.SetActive(false);
         if (startButton != null) startButton.onClick.AddListener(OnStartClicked);
+
+        if (gamePanels != null)
+        foreach (var panel in gamePanels)
+            if (panel != null) panel.SetActive(false);
+
+
+        if (durationButtons != null)
+            for (int i = 0; i < durationButtons.Length; i++)
+            {
+                int captured = i;
+                durationButtons[i].onClick.AddListener(() => SetDuration(captured));
+            }
+
+        if (cornerButtons != null)
+            for (int i = 0; i < cornerButtons.Length; i++)
+            {
+                int captured = i;
+                cornerButtons[i].onClick.AddListener(() => OnCornerSelected(captured));
+            }
+
+        SetDuration(selectedDurationIdx);
     }
+
+    public void SetDuration(int idx)
+    {
+        selectedDurationIdx = Mathf.Clamp(idx, 0, 2);
+        if (durationButtons == null) return;
+        for (int i = 0; i < durationButtons.Length; i++)
+        {
+            var img = durationButtons[i].GetComponent<UnityEngine.UI.Image>();
+            if (img != null) img.color = i == selectedDurationIdx ? colorSelected : colorUnselected;
+        }
+    }
+
+    // ── Fase 1: configuración ─────────────────────────────────────────────────
 
     void OnStartClicked()
     {
-        int idx = durationDropdown != null ? Mathf.Clamp(durationDropdown.value, 0, 2) : 1;
+        int idx = durationDropdown != null ? Mathf.Clamp(durationDropdown.value, 0, 2) : selectedDurationIdx;
+        pendingGoalFactor = goalFactors[idx];
+        pendingTimer      = timerSeconds[idx];
 
-        string heroName    = heroNameInput != null && heroNameInput.text.Trim().Length > 0
-            ? heroNameInput.text.Trim() : "Héroe";
-        string villainName = villainNameInput != null && villainNameInput.text.Trim().Length > 0
-            ? villainNameInput.text.Trim() : "Villano";
+        string name1 = heroNameInput   != null && heroNameInput.text.Trim().Length   > 0 ? heroNameInput.text.Trim()   : "Jugador 1";
+        string name2 = villainNameInput != null && villainNameInput.text.Trim().Length > 0 ? villainNameInput.text.Trim() : "Jugador 2";
 
-        // Dado de esquinas — determina qué esquina ocupa cada jugador
-        int heroRoll, villainRoll;
-        do {
-            heroRoll    = DiceSystem.Instance.RollForCombat();
-            villainRoll = DiceSystem.Instance.RollForCombat();
-        } while (heroRoll == villainRoll);
+        // Asignación aleatoria de roles
+        bool p1IsHero = Random.value >= 0.5f;
+        pendingHeroName    = p1IsHero ? name1 : name2;
+        pendingVillainName = p1IsHero ? name2 : name1;
 
-        bool heroAtCorner00 = heroRoll > villainRoll;
-        string winnerName   = heroAtCorner00 ? heroName : villainName;
+        // Dado de inicio
+        int roll1, roll2;
+        do { roll1 = DiceSystem.Instance.RollForCombat(); roll2 = DiceSystem.Instance.RollForCombat(); }
+        while (roll1 == roll2);
 
-        if (cornerResultText != null)
-            cornerResultText.text =
-                $"Dados de inicio: {heroName} [{heroRoll}] vs {villainName} [{villainRoll}]\n"
-              + $"{winnerName} comienza en la esquina superior izquierda.";
+        bool roll1Wins         = roll1 > roll2;
+        string winnerName      = roll1Wins ? name1 : name2;
+        string winnerRole      = (roll1Wins == p1IsHero) ? "Héroe" : "Villano";
+        // El ganador del dado elige esquina Y empieza el turno
+        pendingHeroGoesFirst   = (p1IsHero && roll1Wins) || (!p1IsHero && !roll1Wins);
 
-        TurnManager.Instance.Configure(heroName, villainName, goalFactors[idx]);
-        VictorySystem.Instance?.StartTimer(timerSeconds[idx]);
+        string r1Label = p1IsHero ? "Héroe" : "Villano";
+        string r2Label = p1IsHero ? "Villano" : "Héroe";
+
+        if (cornerPromptText != null)
+            cornerPromptText.text =
+                $"Roles asignados: <b>{name1}</b> → {r1Label} | <b>{name2}</b> → {r2Label}\n\n" +
+                $"Dados de inicio: {name1} [{roll1}] vs {name2} [{roll2}]\n" +
+                $"<b>{winnerName} ({winnerRole})</b> elige su esquina de inicio:";
 
         if (setupPanel != null) setupPanel.SetActive(false);
-        TurnManager.Instance.StartGame(heroAtCorner00);
+        if (cornerSelectionPanel != null) cornerSelectionPanel.SetActive(true);
+    }
+
+    // ── Fase 2: selección de esquina ──────────────────────────────────────────
+
+    void OnCornerSelected(int cornerIdx)
+    {
+
+        if (gamePanels != null)
+            foreach (var panel in gamePanels)
+                if (panel != null) panel.SetActive(true);
+
+        TurnManager.Instance.Configure(pendingHeroName, pendingVillainName, pendingGoalFactor);
+        VictorySystem.Instance?.StartTimer(pendingTimer);
+
+        if (cornerSelectionPanel != null) cornerSelectionPanel.SetActive(false);
+        TurnManager.Instance.StartGame(cornerIdx, pendingHeroGoesFirst);
     }
 }

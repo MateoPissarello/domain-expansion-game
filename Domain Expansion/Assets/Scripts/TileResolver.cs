@@ -65,16 +65,9 @@ public class TileResolver : MonoBehaviour
     // ── Casilla propia ────────────────────────────
     void ResolveOwnTile(Tile tile, PlayerData player)
     {
-        if (tile.type == Tile.TileType.Estrategica)
-        {
-            var loc = StrategicLocationManager.Instance?.GetLocation(tile);
-            if (loc != null && loc.isActivated && !loc.isUpgraded)
-                Debug.Log($"[TileResolver] Mejora disponible: {loc.locationType} (costo {loc.UpgradeCost} DEs) — pendiente UI");
-            else
-                Debug.Log($"[TileResolver] {player.playerName} en ubicación estratégica propia ya mejorada.");
-        }
-        else
-            Debug.Log($"[TileResolver] {player.playerName} en casilla propia ({tile.gridX},{tile.gridZ}) → construcción disponible (pendiente UI)");
+        // La UI de construcción se abre con el botón "Construir" al inicio del turno,
+        // no automáticamente al aterrizar. No hacemos nada aquí.
+        Debug.Log($"[TileResolver] {player.playerName} en casilla propia ({tile.gridX},{tile.gridZ}).");
     }
 
     // ── Casilla rival ─────────────────────────────

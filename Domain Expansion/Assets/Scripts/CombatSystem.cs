@@ -27,6 +27,12 @@ public class CombatSystem : MonoBehaviour
     // Llamado por TileResolver al caer en casilla rival
     public void StartCombat(Tile tile, PlayerData attacker)
     {
+
+        if (TurnManager.Instance.blockCombatThisTurn)
+        {
+            Debug.Log("[CombatSystem] Combate bloqueado este turno (Alianza Temporal / Paz Forzada)");
+            return;
+        }
         PlayerData defender = GetRival(attacker);
         ResolveCombat(tile, attacker, defender);
     }

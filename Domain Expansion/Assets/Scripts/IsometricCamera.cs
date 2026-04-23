@@ -141,14 +141,7 @@ public class IsometricCamera : MonoBehaviour
     void HandleFocus()
     {
         if (!isFocusing || focusTarget == null) return;
-
         targetOffset = Vector3.Lerp(targetOffset, focusTarget.position, Time.deltaTime * focusSpeed);
-
-        if (Vector3.Distance(targetOffset, focusTarget.position) < 0.1f)
-        {
-            targetOffset = focusTarget.position;
-            isFocusing = false;
-        }
     }
 
     void ApplyPosition()

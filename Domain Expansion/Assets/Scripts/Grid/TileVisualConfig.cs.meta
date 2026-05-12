@@ -1,0 +1,17 @@
+fileFormatVersion: 2
+guid: 0b9b2507a8bfd3648a98213ae335b16c
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - matNormal: {instanceID: 0}
+  - matDilema: {instanceID: 0}
+  - matEvento: {instanceID: 0}
+  - matEstrategica: {instanceID: 0}
+  - aldeaPrefab: {fileID: 100000, guid: 8e087afc636a7f643a64e9a824233e88, type: 3}
+  - ciudadPrefab: {fileID: 100000, guid: b6055f26d5a29104581db22650507f4a, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
